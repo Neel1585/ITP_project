@@ -99,10 +99,10 @@ class Snake {
 
 public:
     Point body[MAX_LENGTH];
-    Snake(int x, int y) {
+    Snake(int x, int y, Direction initDir = Direction::RIGHT) {
         length = 1;
         body[0] = Point(x, y);
-        direction = Direction::RIGHT;
+        direction = initDir;
     }
 
     int getLength() const { return length; }
@@ -139,19 +139,29 @@ public:
 
         return MOVED;
     }
+
+    bool isOccupying(const Point &pt) const {
+        for (int i = 0; i < length; i++) {
+            if (body[i] == pt) return true;
+        }
+        return false;
+    }
 };
 
 class ScoreManager {
-    int score = 0;
+    int score1 = 0;
+    int score2 = 0;
     int highScore = 0;
     const string filename = "highscore.txt";
 
 public:
     ScoreManager() { loadHighScore(); }
 
-    int getScore() const { return score; }
+    int getScore1() const { return score1; }
+    int getScore2() const { return score2; }
     int getHighScore() const { return highScore; }
-    void incrementScore() { score++; }
+    void incrementScore1() { score1++; }
+    void incrementScore2() { score2++; }
 
     void loadHighScore() {
         ifstream file(filename);
@@ -160,8 +170,9 @@ public:
     }
 
     void saveHighScore() {
-        if (score > highScore) {
-            highScore = score;
+        int best = max(score1, score2);
+        if (best > highScore) {
+            highScore = best;
             ofstream file(filename);
             file << highScore;
             file.close();
@@ -170,22 +181,29 @@ public:
 };
 
 class Board {
-    Snake *snake;
-    const char SNAKE_BODY = 'O';
+    Snake *snake1;
+    Snake *snake2;
+    const char SNAKE1_BODY = 'O';
+    const char SNAKE2_BODY = 'X';
     Point food;
     ScoreManager scoreMgr;
     char fruitChar;
     vector<char> fruits = {'@', '*', '$', '&', '%', '+'};
+    int loser = 0;
 
 public:
     Board() {
-        snake = new Snake(GAME_LEFT + GAME_WIDTH / 2, GAME_TOP + GAME_HEIGHT / 2);
+        snake1 = new Snake(GAME_LEFT + GAME_WIDTH / 4, GAME_TOP + GAME_HEIGHT / 2, Direction::RIGHT);
+        snake2 = new Snake(GAME_LEFT + (3 * GAME_WIDTH) / 4, GAME_TOP + GAME_HEIGHT / 2, Direction::LEFT);
         hideCursor();
         drawBorder();
-        spawnFood(); 
+        spawnFood();
     }
 
-    ~Board() { delete snake; }
+    ~Board() {
+        delete snake1;
+        delete snake2;
+    }
 
     void drawBorder() {
         system("clear");
@@ -208,16 +226,8 @@ public:
             int x = GAME_LEFT + 1 + rand() % (GAME_WIDTH - 2);
             int y = GAME_TOP + 1 + rand() % (GAME_HEIGHT - 2);
             Point candidate(x, y);
-            bool onSnake = false;
 
-            for (int i = 0; i < snake->getLength(); i++) {
-                if (candidate == snake->body[i]) {
-                    onSnake = true;
-                    break;
-                }
-            }
-
-            if (!onSnake) {
+            if (!snake1->isOccupying(candidate) && !snake2->isOccupying(candidate)) {
                 food = candidate;
                 fruitChar = fruits[rand() % fruits.size()];
                 gotoxy(food.xCoord, food.yCoord);
@@ -229,39 +239,47 @@ public:
 
     void displayCurrentScore() {
         gotoxy(GAME_LEFT, GAME_TOP - 1);
-        cout << "Score: " << scoreMgr.getScore() << "   High Score: " << scoreMgr.getHighScore() << "   ";
+        cout << "P1 Score: " << scoreMgr.getScore1() << "  P2 Score: " << scoreMgr.getScore2()
+             << "  High Score: " << scoreMgr.getHighScore() << "   ";
     }
 
     void drawInitialSnake() {
-        for (int i = 0; i < snake->getLength(); i++) {
-            gotoxy(snake->body[i].xCoord, snake->body[i].yCoord);
-            cout << SNAKE_BODY;
+        for (int i = 0; i < snake1->getLength(); i++) {
+            gotoxy(snake1->body[i].xCoord, snake1->body[i].yCoord); cout << SNAKE1_BODY;
+        }
+        for (int i = 0; i < snake2->getLength(); i++) {
+            gotoxy(snake2->body[i].xCoord, snake2->body[i].yCoord); cout << SNAKE2_BODY;
         }
         displayCurrentScore();
     }
 
     bool update() {
-        Point oldTail;
-        MoveResult r = snake->move(food, oldTail);
-        Point head = snake->body[0];
+        Point oldTail1, oldTail2;
+        MoveResult r1 = snake1->move(food, oldTail1);
+        MoveResult r2 = snake2->move(food, oldTail2);
 
-        if (head.isOutOfBounds(GAME_WIDTH, GAME_HEIGHT, GAME_LEFT, GAME_TOP))
-            return false;
+        Point head1 = snake1->body[0];
+        Point head2 = snake2->body[0];
 
-        if (r == DEAD)
-            return false;
+        if (head1.isOutOfBounds(GAME_WIDTH, GAME_HEIGHT, GAME_LEFT, GAME_TOP)) { loser = 1; return false; }
+        if (head2.isOutOfBounds(GAME_WIDTH, GAME_HEIGHT, GAME_LEFT, GAME_TOP)) { loser = 2; return false; }
 
-        if (r == MOVED) {
-            gotoxy(oldTail.xCoord, oldTail.yCoord);
-            cout << ' ';
-        } else if (r == ATE) {
-            scoreMgr.incrementScore();
-            displayCurrentScore();
-            spawnFood();
-        }
+        if (r1 == DEAD && r2 == DEAD) { loser = 0; return false; }
+        if (r1 == DEAD) { loser = 1; return false; }
+        if (r2 == DEAD) { loser = 2; return false; }
 
-        gotoxy(head.xCoord, head.yCoord);
-        cout << SNAKE_BODY;
+        if (head1 == head2) { loser = 0; return false; }
+        if (snake2->isOccupying(head1)) { loser = 1; return false; }
+        if (snake1->isOccupying(head2)) { loser = 2; return false; }
+
+        if (r1 == MOVED) { gotoxy(oldTail1.xCoord, oldTail1.yCoord); cout << ' '; }
+        else if (r1 == ATE) { scoreMgr.incrementScore1(); displayCurrentScore(); spawnFood(); }
+
+        if (r2 == MOVED) { gotoxy(oldTail2.xCoord, oldTail2.yCoord); cout << ' '; }
+        else if (r2 == ATE) { scoreMgr.incrementScore2(); displayCurrentScore(); spawnFood(); }
+
+        gotoxy(head1.xCoord, head1.yCoord); cout << SNAKE1_BODY;
+        gotoxy(head2.xCoord, head2.yCoord); cout << SNAKE2_BODY;
 
         return true;
     }
@@ -269,10 +287,14 @@ public:
     void getInput() {
         if (kbhitWrapper()) {
             int key = getchWrapper();
-            if (key == 'w' || key == 'W') snake->changeDirection(Direction::UP);
-            else if (key == 'a' || key == 'A') snake->changeDirection(Direction::LEFT);
-            else if (key == 's' || key == 'S') snake->changeDirection(Direction::DOWN);
-            else if (key == 'd' || key == 'D') snake->changeDirection(Direction::RIGHT);
+            if (key == 'w' || key == 'W') snake1->changeDirection(Direction::UP);
+            else if (key == 'a' || key == 'A') snake1->changeDirection(Direction::LEFT);
+            else if (key == 's' || key == 'S') snake1->changeDirection(Direction::DOWN);
+            else if (key == 'd' || key == 'D') snake1->changeDirection(Direction::RIGHT);
+            else if (key == 'i' || key == 'I') snake2->changeDirection(Direction::UP);
+            else if (key == 'j' || key == 'J') snake2->changeDirection(Direction::LEFT);
+            else if (key == 'k' || key == 'K') snake2->changeDirection(Direction::DOWN);
+            else if (key == 'l' || key == 'L') snake2->changeDirection(Direction::RIGHT);
         }
     }
 
@@ -283,7 +305,12 @@ public:
         system("cls");
 #endif
         cout << "\n===== GAME OVER =====\n";
-        cout << "Final Score: " << scoreMgr.getScore() << "\n";
+        if (loser == 1) cout << "Player 2 Wins! (P1 Collided)\n";
+        else if (loser == 2) cout << "Player 1 Wins! (P2 Collided)\n";
+        else cout << "It's a Tie! (Both Collided)\n";
+
+        cout << "P1 Score: " << scoreMgr.getScore1() << "\n";
+        cout << "P2 Score: " << scoreMgr.getScore2() << "\n";
         cout << "High Score: " << scoreMgr.getHighScore() << "\n";
         cout << "\n1. Play Again\n2. Exit\n";
         cout << "\nEnter choice: ";
